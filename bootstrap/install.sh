@@ -6,9 +6,6 @@ set -euo pipefail
 ARGOCD_VERSION="v3.6.1"
 cd "$(dirname "$0")/.."
 
-if grep -rq "sihamettaouyl" argocd apps bootstrap/root-app.yaml; then
-  echo "Remplace d'abord sihamettaouyl (voir README)"; exit 1
-fi
 
 kind create cluster --config bootstrap/kind-config.yaml
 
