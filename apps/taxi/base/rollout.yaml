@@ -1,0 +1,104 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: taxi
+  labels:
+    app: taxi
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 300
+  progressDeadlineAbort: true # un canary qui ne démarre pas est annulé, pas laissé en suspens
+  selector:
+    matchLabels:
+      app: taxi
+  template:
+    metadata:
+      labels:
+        app: taxi
+      annotations:
+        # Scrape par Prometheus (job kubernetes-pods du chart prometheus-community)
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: server
+          image: taxi-server # remplacé par apps/taxi/release (kustomize images)
+          env:
+            # ATTENTION : MODEL_URI doit rester la PREMIÈRE variable (index 0),
+            # la CI la remplace par un patch JSON dans apps/taxi/release/model-patch.yaml.
+            - name: MODEL_URI
+              value: "models:/taxi-fare/1"
+            - name: MLFLOW_TRACKING_URI
+              value: http://mlflow.mlflow.svc.cluster.local:5000
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 160Mi
+            limits:
+              memory: 450Mi
+  strategy:
+    canary:
+      stableService: taxi-stable
+      canaryService: taxi-canary
+      trafficRouting:
+        nginx:
+          stableIngress: taxi
+      steps:
+        # --- Palier 1 : 10 % du trafic ---
+        - setWeight: 10
+        - pause: { duration: 2m } # laisse les fenêtres rate(...[2m]) se remplir
+        - analysis:
+            templates:
+              - templateName: taxi-model-quality
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+              - name: stable-hash
+                valueFrom:
+                  podTemplateHashValue: Stable
+              - name: namespace
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.namespace
+        # --- Palier 2 : 30 % du trafic ---
+        - setWeight: 30
+        - pause: { duration: 2m }
+        - analysis:
+            templates:
+              - templateName: taxi-model-quality
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+              - name: stable-hash
+                valueFrom:
+                  podTemplateHashValue: Stable
+              - name: namespace
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.namespace
+        # --- Palier 3 : 100 % du trafic, puis promotion (le canary devient stable) ---
+        - setWeight: 100
+        - pause: { duration: 30s }

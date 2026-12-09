@@ -1,0 +1,51 @@
+# STRETCH GOAL — environnement de prévisualisation par pull request.
+# Toute PR du dépôt de config portant le label "preview" obtient sa propre Application
+# (namespace taxi-pr-<n>, host pr-<n>.taxi.local). Fermer ou merger la PR supprime l'environnement.
+# Activation : git mv argocd/optional/appset-preview.yaml argocd/apps/ && commit && push.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: taxi-preview
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - pullRequest:
+        github:
+          owner: sihamettaouyl
+          repo: taxi-mlops-config
+          labels:
+            - preview
+          # Dépôt public : pas de jeton requis (limite de 60 appels/h de l'API GitHub).
+          # Dépôt privé : tokenRef: { secretName: github-token, key: token }
+        requeueAfterSeconds: 120
+  template:
+    metadata:
+      name: "taxi-pr-{{.number}}"
+      labels:
+        preview: "true"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/sihamettaouyl/taxi-mlops-config.git
+        targetRevision: "{{.head_sha}}"
+        path: apps/taxi/overlays/preview
+        kustomize:
+          patches:
+            - target:
+                kind: Ingress
+                name: taxi
+              patch: |-
+                - op: replace
+                  path: /spec/rules/0/host
+                  value: pr-{{.number}}.taxi.local
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "taxi-pr-{{.number}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

@@ -1,0 +1,20 @@
+# Environnement de prévisualisation (une instance par pull request, via ApplicationSet).
+# Le namespace et le host de l'Ingress sont fixés par l'ApplicationSet (argocd/optional).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+components:
+  - ../../release
+patches:
+  # Pas de canary en preview : il n'y a ni trafic réel ni version stable à comparer.
+  - target:
+      kind: Rollout
+      name: taxi
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: replace
+        path: /spec/strategy/canary/steps
+        value: []

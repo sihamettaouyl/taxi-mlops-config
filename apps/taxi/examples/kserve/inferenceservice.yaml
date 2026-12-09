@@ -1,0 +1,30 @@
+# Variante KSERVE (documentation, NON déployée : aucun kustomization.yaml ne la référence).
+#
+# Même principe GitOps : l'URI du modèle vit dans Git, la CI la change par PR.
+# Différences avec le Rollout utilisé dans le projet :
+#  - storageUri doit être un stockage objet / http / pvc : KServe ne comprend pas "models:/".
+#    Il faut un artifact store S3 (MinIO) pour MLflow et pointer vers le dossier du modèle.
+#  - Le canary natif (canaryTrafficPercent) exige le mode Serverless (Knative) : trop lourd
+#    pour Kind en CPU. En mode RawDeployment, pas de split de trafic.
+#  - Argo Rollouts ne pilote pas un InferenceService : l'analyse automatique devrait être
+#    réimplémentée (ex. Argo Workflows / un job qui remet canaryTrafficPercent à 0 par PR).
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: taxi
+  namespace: taxi-kserve
+  annotations:
+    serving.kserve.io/deploymentMode: Serverless
+spec:
+  predictor:
+    canaryTrafficPercent: 10 # 10 % vers la nouvelle révision ; 30 puis 100 par commits successifs
+    minReplicas: 1
+    serviceAccountName: kserve-minio-sa # credentials S3 (Secret annoté pour KServe)
+    model:
+      modelFormat:
+        name: mlflow # servi par MLServer, qui lit le dossier MLflow (MLmodel + artefacts)
+      protocolVersion: v2
+      storageUri: s3://mlflow/artifacts/1/models/m-xxxxxxxx/artifacts # remplacé par la CI
+      resources:
+        requests: { cpu: 100m, memory: 512Mi }
+        limits: { memory: 1Gi }

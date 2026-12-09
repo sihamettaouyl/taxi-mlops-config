@@ -1,0 +1,137 @@
+# Variante BLUE-GREEN (non déployée par défaut).
+# Deux versions complètes côte à côte : "active" reçoit 100 % du trafic, "preview" 0 %.
+# L'analyse tourne AVANT la bascule, sur du trafic de test envoyé au Service preview,
+# puis la bascule est instantanée (changement de sélecteur du Service active).
+# Pour l'essayer : déplacer argocd/optional/taxi-bluegreen.yaml dans argocd/apps/ (par commit).
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: taxi
+  labels:
+    app: taxi
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: taxi
+  template:
+    metadata:
+      labels:
+        app: taxi
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: server
+          image: taxi-server
+          env:
+            - name: MODEL_URI # index 0 : patché par apps/taxi/release
+              value: "models:/taxi-fare/1"
+            - name: MLFLOW_TRACKING_URI
+              value: http://mlflow.mlflow.svc.cluster.local:5000
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { memory: 512Mi }
+  strategy:
+    blueGreen:
+      activeService: taxi-active
+      previewService: taxi-preview
+      autoPromotionEnabled: true # promotion automatique SI l'analyse pré-promotion réussit
+      scaleDownDelaySeconds: 60  # l'ancienne version reste 60 s pour un retour instantané
+      prePromotionAnalysis:
+        templates:
+          - templateName: taxi-model-quality
+        args:
+          - name: canary-hash # ici : la version "green" (preview)
+            valueFrom:
+              podTemplateHashValue: Latest
+          - name: stable-hash # ici : la version "blue" (active)
+            valueFrom:
+              podTemplateHashValue: Stable
+          - name: namespace
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: taxi-active
+spec:
+  selector: { app: taxi }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: taxi-preview
+spec:
+  selector: { app: taxi }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: taxi
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: bluegreen.taxi.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: taxi-active, port: { number: 80 } }
+---
+# Trafic réel -> active ; trafic de test labellisé -> preview (nécessaire à l'analyse pré-promotion)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taxi-loadgen-active
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: taxi-loadgen-active } }
+  template:
+    metadata: { labels: { app: taxi-loadgen-active } }
+    spec:
+      containers:
+        - name: loadgen
+          image: taxi-server
+          command: ["python", "loadgen.py"]
+          env:
+            - { name: TARGET_URL, value: "http://taxi-active/predict" }
+            - { name: RPS, value: "5" }
+          resources: { requests: { cpu: 20m, memory: 128Mi }, limits: { memory: 256Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taxi-loadgen-preview
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: taxi-loadgen-preview } }
+  template:
+    metadata: { labels: { app: taxi-loadgen-preview } }
+    spec:
+      containers:
+        - name: loadgen
+          image: taxi-server
+          command: ["python", "loadgen.py"]
+          env:
+            - { name: TARGET_URL, value: "http://taxi-preview/predict" }
+            - { name: RPS, value: "5" }
+          resources: { requests: { cpu: 20m, memory: 128Mi }, limits: { memory: 256Mi } }
