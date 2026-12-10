@@ -5,7 +5,7 @@ kind: Component
 images:
   - name: taxi-server
     newName: ghcr.io/sihamettaouyl/taxi-server
-    newTag: sha-0000000
+    newTag: sha-94d3c8f
 patches:
   - path: model-patch.yaml
     target:
