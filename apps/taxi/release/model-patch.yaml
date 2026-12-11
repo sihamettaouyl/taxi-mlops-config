@@ -7,7 +7,7 @@
   value: "1"
 - op: add
   path: /spec/template/metadata/annotations/mlflow-run-id
-  value: "bootstrap"
+  value: "64b7bca34ad746ccb79a222a4d3aa4f1"
 - op: add
   path: /spec/template/metadata/annotations/app-git-sha
-  value: "bootstrap"
+  value: "e4ab538b38a1ece1d50a2075e1ed1a145459d5f0"
