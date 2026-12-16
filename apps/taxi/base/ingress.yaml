@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: taxi
+spec:
+  ingressClassName: nginx # requis : Argo Rollouts ne pilote que les Ingress de classe nginx
+  rules:
+    - host: taxi.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: taxi-stable # doit pointer vers le stableService du Rollout
+                port:
+                  number: 80

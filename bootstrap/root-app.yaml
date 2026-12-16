@@ -1,0 +1,22 @@
+# App-of-apps : déploie toutes les Application du dossier argocd/apps/.
+# Ajouter un composant = ajouter un fichier dans ce dossier (par commit).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/sihamettaouyl/taxi-mlops-config.git
+    targetRevision: main
+    path: argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

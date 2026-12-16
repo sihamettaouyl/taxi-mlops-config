@@ -1,0 +1,9 @@
+# "Overlay" = OÙ on déploie.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: taxi-prod
+resources:
+  - ../../base
+  - loadgen.yaml
+components:
+  - ../../release

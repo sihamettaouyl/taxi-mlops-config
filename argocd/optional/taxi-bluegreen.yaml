@@ -1,0 +1,21 @@
+# Variante blue-green (optionnelle). Activation : git mv vers argocd/apps/ puis commit.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taxi-bluegreen
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/sihamettaouyl/taxi-mlops-config.git
+    targetRevision: main
+    path: apps/taxi/examples/bluegreen
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: taxi-bluegreen
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

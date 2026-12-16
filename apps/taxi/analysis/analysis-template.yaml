@@ -1,0 +1,93 @@
+# Gate de promotion : 2 signaux de santé HTTP + 2 signaux de qualité du modèle.
+# Toutes les requêtes filtrent sur rollouts_pod_template_hash : le label qu'Argo Rollouts
+# pose sur les pods de chaque version, recopié par Prometheus (labelmap des labels de pod).
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: taxi-model-quality
+spec:
+  args:
+    - name: canary-hash
+    - name: stable-hash
+    - name: namespace
+    - name: prometheus-address
+      value: http://prometheus-server.monitoring.svc.cluster.local
+  # Règle commune : 4 mesures espacées de 30 s ; une mesure ratée est tolérée, la 2e annule le rollout.
+  # "Pas de données" (vecteur vide ou NaN) = échec : pas de preuve, pas de promotion.
+  metrics:
+    # 1) Santé HTTP : taux de 5xx du canary <= 5 %
+    - name: error-rate
+      interval: 30s
+      count: 4
+      failureLimit: 1
+      successCondition: len(result) > 0 && !isNaN(result[0]) && result[0] <= 0.05
+      provider:
+        prometheus:
+          address: "{{args.prometheus-address}}"
+          query: |
+            (
+              sum(rate(http_requests_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",path="/predict",status=~"5.."}[2m]))
+              or vector(0)
+            )
+            /
+            sum(rate(http_requests_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",path="/predict"}[2m]))
+
+    # 2) Latence : p95 du canary <= 250 ms
+    - name: latency-p95
+      interval: 30s
+      count: 4
+      failureLimit: 1
+      successCondition: len(result) > 0 && !isNaN(result[0]) && result[0] <= 0.25
+      provider:
+        prometheus:
+          address: "{{args.prometheus-address}}"
+          query: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}",path="/predict"}[2m]))
+            )
+
+    # 3) Qualité du modèle : erreur de prix online (MAE, en $) du canary, rapportée à celle du stable.
+    #    Ratio <= 1.5 : le canary peut se tromper au plus 50 % de plus que la version actuelle.
+    #    (Un ratio est plus robuste qu'un seuil en dollars : il ne dépend pas du jeu de données.)
+    - name: mae-ratio
+      interval: 30s
+      count: 4
+      failureLimit: 1
+      successCondition: len(result) > 0 && !isNaN(result[0]) && result[0] <= 1.5
+      provider:
+        prometheus:
+          address: "{{args.prometheus-address}}"
+          query: |
+            (
+              sum(rate(model_abs_error_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m]))
+              / sum(rate(model_labeled_predictions_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m]))
+            )
+            /
+            (
+              sum(rate(model_abs_error_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.stable-hash}}"}[2m]))
+              / sum(rate(model_labeled_predictions_total{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.stable-hash}}"}[2m]))
+            )
+
+    # 4) Qualité du modèle sans labels : décalage du prix moyen prédit entre canary et stable <= 40 %
+    #    (garde-fou grossier : à 10 % du trafic la moyenne d'un petit échantillon varie de ±15 %)
+    - name: prediction-shift
+      interval: 30s
+      count: 4
+      failureLimit: 1
+      successCondition: len(result) > 0 && !isNaN(result[0]) && result[0] <= 0.4
+      provider:
+        prometheus:
+          address: "{{args.prometheus-address}}"
+          query: |
+            abs(
+              (
+                sum(rate(model_prediction_dollars_sum{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m]))
+                / sum(rate(model_prediction_dollars_count{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.canary-hash}}"}[2m]))
+              )
+              /
+              (
+                sum(rate(model_prediction_dollars_sum{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.stable-hash}}"}[2m]))
+                / sum(rate(model_prediction_dollars_count{namespace="{{args.namespace}}",rollouts_pod_template_hash="{{args.stable-hash}}"}[2m]))
+              )
+              - 1
+            )

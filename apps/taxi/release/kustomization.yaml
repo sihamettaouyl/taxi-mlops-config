@@ -1,0 +1,15 @@
+# "Release" = CE QUI est déployé (image du serveur + version du modèle).
+# Ce dossier est le seul que la CI modifie, toujours via pull request.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - name: taxi-server
+    newName: ghcr.io/sihamettaouyl/taxi-server
+    newTag: sha-0000000
+patches:
+  - path: model-patch.yaml
+    target:
+      group: argoproj.io
+      version: v1alpha1
+      kind: Rollout
+      name: taxi

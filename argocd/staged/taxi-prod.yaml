@@ -1,0 +1,36 @@
+# ⚠ Ce fichier reste dans argocd/staged/ tant que l'image et le modèle v1 n'existent pas.
+# On l'active par un commit (git mv vers argocd/apps/) à l'étape 5 : voir README.
+# Raison : Argo Rollouts marque la toute première ReplicaSet comme "stable", même si
+# ses pods sont en ImagePullBackOff. Déployer trop tôt donnerait une version stable cassée.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taxi-prod
+  namespace: argocd
+  annotations:
+    # Abonnements aux notifications (service webhook "discord", voir platform/argocd-notifications)
+    notifications.argoproj.io/subscribe.on-sync-succeeded.discord: ""
+    notifications.argoproj.io/subscribe.on-sync-failed.discord: ""
+    notifications.argoproj.io/subscribe.on-deployed.discord: ""
+    notifications.argoproj.io/subscribe.on-health-degraded.discord: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/sihamettaouyl/taxi-mlops-config.git
+    targetRevision: main
+    path: apps/taxi/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: taxi-prod
+  syncPolicy:
+    automated:
+      prune: true    # supprime ce qui n'est plus dans Git
+      selfHeal: true # annule les changements manuels dans le cluster
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m

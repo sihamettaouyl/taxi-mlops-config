@@ -1,0 +1,8 @@
+# "Base" = COMMENT on déploie (stratégie canary, gate, routage).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - rollout.yaml
+  - services.yaml
+  - ingress.yaml
+  - ../analysis

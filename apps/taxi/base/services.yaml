@@ -1,0 +1,25 @@
+# Argo Rollouts ajoute lui-même le sélecteur rollouts-pod-template-hash sur ces deux Services.
+# Pas d'annotation prometheus.io/scrape ici : les pods sont déjà scrapés directement.
+apiVersion: v1
+kind: Service
+metadata:
+  name: taxi-stable
+spec:
+  selector:
+    app: taxi
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: taxi-canary
+spec:
+  selector:
+    app: taxi
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

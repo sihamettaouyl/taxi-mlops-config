@@ -1,0 +1,36 @@
+# Trafic de démonstration : passe par l'ingress pour subir la répartition canary/stable.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taxi-loadgen
+  labels:
+    app: taxi-loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: taxi-loadgen
+  template:
+    metadata:
+      labels:
+        app: taxi-loadgen
+    spec:
+      containers:
+        - name: loadgen
+          image: taxi-server
+          command: ["python", "loadgen.py"]
+          env:
+            - name: TARGET_URL
+              value: http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/predict
+            - name: HOST_HEADER
+              value: taxi.local
+            - name: RPS
+              value: "10"
+            - name: LABELED_RATIO
+              value: "0.8"
+          resources:
+            requests:
+              cpu: 20m
+              memory: 100Mi
+            limits:
+              memory: 256Mi
