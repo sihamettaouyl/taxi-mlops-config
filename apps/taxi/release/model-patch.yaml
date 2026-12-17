@@ -1,13 +1,13 @@
 # Généré par la CI (train-and-release) — ne pas modifier à la main.
 - op: replace
   path: /spec/template/spec/containers/0/env/0/value
-  value: "models:/taxi-fare/1"
+  value: "models:/taxi-fare/2"
 - op: add
   path: /spec/template/metadata/annotations/model-version
-  value: "1"
+  value: "2"
 - op: add
   path: /spec/template/metadata/annotations/mlflow-run-id
-  value: "ee79dc78172943dc967459b70829341b"
+  value: "e7058b605a884bf49694456fd71d2f08"
 - op: add
   path: /spec/template/metadata/annotations/app-git-sha
   value: "baf35d042452a211251830f108f4881e6d2278d7"
